@@ -1,5 +1,12 @@
-// TPAC 班表系統 — Service Worker V22.25 (Tailwind 本機化 + 預快取補洞 + 5xx 回退快取版)
-const CACHE_NAME = 'tpac-v22-25';
+// TPAC 班表系統 — Service Worker V22.26 (函式庫獨立快取版：升版不再丟掉已下載的 React / Babel / Firebase / Tailwind)
+//
+// 兩個快取分工：
+//   CACHE_NAME  App 本體（index.html、manifest、圖示）。每次發版遞增，舊的會在 activate 時刪除。
+//   LIB_CACHE   版本固定的函式庫與字型。只有「函式庫網址或版本變動」（例如 React 升版）時才遞增；
+//               一般發版不動它，所以升版時不會因為訊號差而少掉函式庫。
+// 讀取端一律用 caches.match()（跨快取搜尋），所以資源放在哪個快取對讀取沒有影響。
+const CACHE_NAME = 'tpac-v22-26';
+const LIB_CACHE  = 'tpac-libs-1';
 const BASE = '/team-schedule-viewer/';
 // 本機 Tailwind：檔名含版本號、內容永不變動，採 Cache-First
 const TAILWIND_LOCAL = BASE + 'tailwind-3_4_16.js';
@@ -8,13 +15,17 @@ const TAILWIND_LOCAL = BASE + 'tailwind-3_4_16.js';
 // 網路請求仍會在背景完成並更新快取（下次開啟即為新版）。首次使用（無快取）則繼續等網路。
 const NETWORK_TIMEOUT_MS = 4000;
 
-// 核心本機靜態資源與外部固定版本函式庫
-const PRE_CACHE_RESOURCES = [
+// App 本體：每次發版都重新下載最新版
+const SHELL_RESOURCES = [
     BASE,
     BASE + 'index.html',
     BASE + 'manifest.json',
     BASE + 'icon-192.png',
-    BASE + 'icon-512.png',
+    BASE + 'icon-512.png'
+];
+
+// 版本固定的函式庫：內容不變，優先沿用已下載的
+const LIB_RESOURCES = [
     TAILWIND_LOCAL,
     'https://unpkg.com/react@18.3.1/umd/react.production.min.js',
     'https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js',
@@ -24,17 +35,42 @@ const PRE_CACHE_RESOURCES = [
     'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js'
 ];
 
-// 逐一預快取：單一資源失敗只略過該項，不影響其他資源（避免 addAll 全有全無）
+// 把一個資源放進指定快取（已有就略過）。
+//  preferExisting = true（函式庫）：先從任何現有快取（含即將被刪除的舊版快取）複製，沒有才下載。
+//  preferExisting = false（App 本體）：先下載最新版；下載失敗才退而複製現有的，
+//    避免「訊號差時升版，舊的完整快取被刪、新的卻沒抓全」。
+//  兩條路都失敗才丟出錯誤，由呼叫端記錄（單一資源失敗不影響其他資源）。
+async function addResource(cache, url, preferExisting) {
+    if (await cache.match(url)) return;
+    const copyExisting = async () => {
+        const hit = await caches.match(url);
+        if (!hit) return false;
+        await cache.put(url, hit);
+        return true;
+    };
+    if (preferExisting && await copyExisting()) return;
+    try {
+        await cache.add(url);
+    } catch (err) {
+        if (!preferExisting && await copyExisting()) return;
+        throw err;
+    }
+}
+
+// 逐一預快取：單一資源失敗只略過該項，不影響其他資源（避免 addAll 全有全無）。
+// install 與 BACKFILL_PRECACHE 共用：已有的不重抓，只補缺的。
+async function precacheAll() {
+    const shell = await caches.open(CACHE_NAME);
+    const lib   = await caches.open(LIB_CACHE);
+    const warn  = url => err => console.warn('[SW] Pre-cache fail:', url, err);
+    await Promise.allSettled([
+        ...SHELL_RESOURCES.map(url => addResource(shell, url, false).catch(warn(url))),
+        ...LIB_RESOURCES.map(url => addResource(lib, url, true).catch(warn(url)))
+    ]);
+}
+
 self.addEventListener('install', event => {
-    event.waitUntil(
-        caches.open(CACHE_NAME).then(cache =>
-            Promise.allSettled(
-                PRE_CACHE_RESOURCES.map(url =>
-                    cache.add(url).catch(err => console.warn('[SW] Pre-cache fail:', url, err))
-                )
-            )
-        )
-    );
+    event.waitUntil(precacheAll());
     self.skipWaiting();
 });
 
@@ -42,14 +78,8 @@ self.addEventListener('install', event => {
 // 安裝當下訊號不佳時，失敗的項目會被略過；而外部腳本是 no-cors 請求，執行期快取收不到，
 // 缺漏便永遠補不上。因此由頁面載入完成後發訊息觸發，只抓缺的，已有的不重抓。
 async function backfillPrecache() {
-    try {
-        const cache = await caches.open(CACHE_NAME);
-        await Promise.allSettled(PRE_CACHE_RESOURCES.map(async url => {
-            if (await cache.match(url)) return;
-            try { await cache.add(url); }
-            catch (err) { console.warn('[SW] Backfill fail:', url, err); }
-        }));
-    } catch (err) { console.warn('[SW] Backfill error:', err); }
+    try { await precacheAll(); }
+    catch (err) { console.warn('[SW] Backfill error:', err); }
 }
 
 self.addEventListener('message', event => {
@@ -59,9 +89,10 @@ self.addEventListener('message', event => {
 });
 
 self.addEventListener('activate', event => {
+    const KEEP = [CACHE_NAME, LIB_CACHE];
     event.waitUntil(
         caches.keys().then(keys =>
-            Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+            Promise.all(keys.filter(k => !KEEP.includes(k)).map(k => caches.delete(k)))
         ).then(() => self.clients.claim())
     );
 });
@@ -82,7 +113,7 @@ self.addEventListener('fetch', event => {
         return;
     }
 
-    // 2. 外部靜態資源（React, Babel, Fonts, Firebase SDK）：Cache-First 策略
+    // 2. 外部靜態資源（React, Babel, Fonts, Firebase SDK）：Cache-First 策略，執行期補進函式庫快取
     //    （cdn.tailwindcss 判斷保留僅為相容尚未更新的舊版頁面，新版頁面已不使用）
     const isExternalStatic = (
         url.hostname.includes('unpkg.com') ||
@@ -99,7 +130,7 @@ self.addEventListener('fetch', event => {
                 return fetch(event.request).then(response => {
                     if (response && response.status === 200) {
                         const cloned = response.clone();
-                        caches.open(CACHE_NAME).then(cache => cache.put(event.request, cloned));
+                        caches.open(LIB_CACHE).then(cache => cache.put(event.request, cloned));
                     }
                     return response;
                 });
@@ -116,7 +147,7 @@ self.addEventListener('fetch', event => {
                 return fetch(event.request).then(response => {
                     if (response && response.status === 200) {
                         const cloned = response.clone();
-                        caches.open(CACHE_NAME).then(cache => cache.put(TAILWIND_LOCAL, cloned));
+                        caches.open(LIB_CACHE).then(cache => cache.put(TAILWIND_LOCAL, cloned));
                     }
                     return response;
                 });
@@ -126,7 +157,12 @@ self.addEventListener('fetch', event => {
     }
 
     // 2c. 本地靜態資源（manifest、icon）：Cache-First（內容不變，不需等網路）
-    const LOCAL_STATIC = [BASE + 'manifest.json', BASE + 'icon-192.png', BASE + 'icon-512.png'];
+    //     放在 App 本體快取：每次發版隨快取更新一次，改了圖示或 manifest 才會生效。
+    const LOCAL_STATIC = [
+        BASE + 'manifest.json',
+        BASE + 'icon-192.png', BASE + 'icon-512.png',
+        BASE + 'icon-maskable-192.png', BASE + 'icon-maskable-512.png'
+    ];
     if (url.origin === self.location.origin && LOCAL_STATIC.includes(url.pathname)) {
         event.respondWith(
             caches.match(event.request).then(cached => {

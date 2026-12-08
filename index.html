@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>視聽班表系統 | V22.25</title>
+    <title>視聽班表系統 | V22.26</title>
 
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0c0c0e">
@@ -185,7 +185,7 @@
 const { useState, useEffect, useMemo, memo, useCallback, useRef } = React;
 
 const CONFIG = {
-    APP_VERSION: 'V22.25',
+    APP_VERSION: 'V22.26',
     APP_ID: "team-schedule-viewer",
     FIREBASE: { apiKey: "AIzaSyA7tgFRxDCnZpOzEvfT978wIAcqcXNZXVQ", authDomain: "team-schedule-viewer.firebaseapp.com", projectId: "team-schedule-viewer", storageBucket: "team-schedule-viewer.firebasestorage.app", messagingSenderId: "202883367260", appId: "1:202883367260:web:b31e495084a4ea8af20199" },
     VENUES: [ 
@@ -694,6 +694,8 @@ const App = () => {
             const targetIdx = keys.indexOf(targetKey);
             if(targetIdx !== -1){ setDateIdx(targetIdx); setTimeout(()=>scrollTo(targetKey,"nav-scroll-container"), 300); }
         } else {
+            // V22.26: 收到「完全沒有日期」的班表（例如資料庫文件被手動改空）一律忽略，保留目前畫面與離線快取，避免被清空
+            if(!keys.length){ console.warn('[TPAC Roster] 收到空班表，已忽略這次更新（保留畫面與離線快取）'); return; }
             const seenUpdate = window.RosterCache.getSeenUpdate();
             if(verKey && verKey !== seenUpdate){
                 // 時間戳與快取一律更新（SYNC 時間仍代表最後一次同步）
@@ -908,7 +910,7 @@ const App = () => {
             
             {errorMsg&&( <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[9000] px-5 py-3 rounded-2xl bg-[rgba(255,69,58,0.18)] border border-[rgba(255,69,58,0.35)] text-white/90 text-[13px] font-semibold backdrop-blur-md shadow-xl max-w-[85vw] whitespace-normal text-center animate-window">{errorMsg}</div> )}
             
-            <footer className="fixed bottom-0 left-0 right-0 py-2.5 flex items-center justify-center pointer-events-none text-[9px] font-semibold tracking-[0.28em] text-white/15"> <span>TPAC SCHEDULE SYSTEM | V22.25</span> </footer>
+            <footer className="fixed bottom-0 left-0 right-0 py-2.5 flex items-center justify-center pointer-events-none text-[9px] font-semibold tracking-[0.28em] text-white/15"> <span>TPAC SCHEDULE SYSTEM | V22.26</span> </footer>
         </div>
     );
 };
