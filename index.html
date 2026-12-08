@@ -777,7 +777,7 @@ const App = () => {
         }, (err)=>{ console.warn('changelog listen failed', err); } );
     },[fbApp, meKey]);
 
-    // V22.25: 班表年份超出 HOLIDAY_COVERED_YEARS 時於 console 提示（週六日假日標示可能不正確）
+    // V22.25: 班表年份超出 HOLIDAY_COVERED_YEARS 時於 console 提示
     useEffect(() => {
         if (!allDates.length) return;
         const years = [...new Set(allDates.map(d => parseInt(d.fullKey.split('/')[0], 10)))];

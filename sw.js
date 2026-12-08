@@ -125,6 +125,24 @@ self.addEventListener('fetch', event => {
         return;
     }
 
+    // 2c. 本地靜態資源（manifest、icon）：Cache-First（內容不變，不需等網路）
+    const LOCAL_STATIC = [BASE + 'manifest.json', BASE + 'icon-192.png', BASE + 'icon-512.png'];
+    if (url.origin === self.location.origin && LOCAL_STATIC.includes(url.pathname)) {
+        event.respondWith(
+            caches.match(event.request).then(cached => {
+                if (cached) return cached;
+                return fetch(event.request).then(response => {
+                    if (response && response.status === 200) {
+                        const cloned = response.clone();
+                        caches.open(CACHE_NAME).then(cache => cache.put(event.request, cloned));
+                    }
+                    return response;
+                });
+            })
+        );
+        return;
+    }
+
     // 3. 本地 App 核心頁面資源：Network-First（含逾時保護），斷網或逾時時回退到本地快取
     //    ignoreSearch：index.html?v=時間戳 離線時也能命中快取
     //    V22.20：網路雖有回應但是 5xx（例如 GitHub Pages 暫時故障）時，視同網路失敗，優先使用快取；
