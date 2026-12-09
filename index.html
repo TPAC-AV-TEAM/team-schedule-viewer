@@ -103,6 +103,8 @@
         .aura-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(ellipse 55% 40% at 8% -5%, rgba(10,132,255,0.11) 0%, transparent 100%), radial-gradient(ellipse 45% 35% at 92% 105%, rgba(255,55,95,0.07) 0%, transparent 100%), radial-gradient(ellipse 80% 70% at 50% 50%, rgba(16,16,20,0.6) 0%, transparent 100%); }
         .mac-glass { background: var(--glass-nav); backdrop-filter: blur(48px) saturate(180%); -webkit-backdrop-filter: blur(48px) saturate(180%); border-bottom: 1px solid var(--border-dim); box-shadow: 0 1px 0 rgba(255,255,255,0.04); }
         .app-header { padding-top: max(3.5rem, calc(var(--sat) + 0.5rem)); }
+        /* iOS 專用保底：standalone 模式下若 env() 讀到 0（部分機型首次繪製），仍保留足夠高度避開瀏海 / 動態島 */
+        @supports (-webkit-touch-callout: none) { .app-header { padding-top: max(3.75rem, calc(var(--sat) + 0.5rem)); } }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .app-h { height: 100vh; height: 100dvh; }
         .weekend-bg { background: rgba(255,55,95,0.04) !important; }
@@ -233,7 +235,7 @@ const formatNoteText = (text, isMobile = false) => {
     // 1) 清單編號 1. 2. 3.（也容許 1、 1， 1,）→ ① ② ③
     //    條件：位於行首或空白之後；後面不可緊接數字（避免 2.5萬、11.10、14.30、1,200 被改寫）
     //    例外：後面緊接時間（如 1.14:00）仍視為編號。編號僅處理 1~20。
-    let formatted = text.replace(/(^|[\s​-‍﻿])(\d{1,2})[.、,，](?!\d(?!\d?:\d{2}))[ 	]*/gm, (m, p1, p2) => {
+    let formatted = text.replace(/(^|[\s\u200B-\u200D\uFEFF])(\d{1,2})[.、,，](?!\d(?!\d?:\d{2}))[ \t]*/gm, (m, p1, p2) => {
         const n = parseInt(p2, 10);
         return (n >= 1 && n <= circled.length) ? `${p1}${circled[n - 1]} ` : m;
     });
@@ -243,8 +245,7 @@ const formatNoteText = (text, isMobile = false) => {
 
     // 3) 手機版：每個 ①②③ 前自動換行
     if (isMobile) {
-        formatted = formatted.replace(/\s+([①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])/g, '
-$1');
+        formatted = formatted.replace(/\s+([①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])/g, '\n$1');
     }
     return formatted;
 };
@@ -628,7 +629,7 @@ const App = () => {
     }, []);
 
     const isFirstLoadRef = useRef(!window.RosterCache.hasCache());
-    // 內容指內容指紋：與目前畫面資料比對，內容沒變時不重繪、不跳「已更新」提示
+    // 內容指紋：與目前畫面資料比對，內容沒變時不重繪、不跳「已更新」提示
     const dataSigRef = useRef(cachedData ? JSON.stringify([safeParse(cachedData.roster), safeParse(cachedData.statuses), safeParse(cachedData.shows), safeParse(cachedData.notes)]) : null);
 
     const formatLastUpdated = useCallback(v => {
@@ -911,7 +912,7 @@ const App = () => {
             {(activeModal==='queryStaff'||activeModal==='queryVenue')&&( <QueryModal queryStaff={queryStaff} queryVenue={queryVenue} onClose={closeModal} setQueryStaff={name=>{ if(name){setQueryTarget(name);setActiveModal('queryStaff');} else closeModal(); }} setQueryVenue={id=>{ if(id){setQueryTarget(id);setActiveModal('queryVenue');} else closeModal(); }} visibleDates={visibleDates} schedule={schedule} aliasMap={aliasMap} curFk={curFk} handleStaffClick={handleStaffClick} handleBackToday={handleBackToday} openCal={openCal} /> )}
             {activeModal==='calendar'&&( <CalendarPicker allDates={allDates} onSelect={fk=>{ const i=allDates.findIndex(d=>d.fullKey===fk); if(i!==-1)goDate(i,fk); if(prevModal){ setActiveModal(prevModal); setPrevModal(null); } else closeModal(); }} onClose={()=>{ if(prevModal){setActiveModal(prevModal);setPrevModal(null);} else closeModal(); }} calMonth={calMonth} setCalMonth={setCalMonth} /> )}
 
-            {errorMsg&&( <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[9000] px-5 py-3 rounded-2xl bg-[rgba(255,69,58,0.18)] border border-[rgba(255,69,58,0.35)] text-white/90 text-[13px] font-semibold backdrop-blur-md shadow-xl max-w-[85vw] whitespace-normal text-center animate-window">{errorMsg}</div> )}
+            {errorMsg&&( <div className="fixed top-[calc(5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[9000] px-5 py-3 rounded-2xl bg-[rgba(255,69,58,0.18)] border border-[rgba(255,69,58,0.35)] text-white/90 text-[13px] font-semibold backdrop-blur-md shadow-xl max-w-[85vw] whitespace-normal text-center animate-window">{errorMsg}</div> )}
 
             <footer className="fixed bottom-0 left-0 right-0 py-2.5 flex items-center justify-center pointer-events-none text-[9px] font-semibold tracking-[0.28em] text-white/15"> <span>TPAC SCHEDULE SYSTEM | V22.26</span> </footer>
         </div>
