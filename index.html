@@ -228,6 +228,10 @@ const isOfficeStatus = status => CONFIG.REGEX.OFFICE.test(status || "");
 const isAlertShift = shift => !!shift && shift.toUpperCase() !== 'A'; 
 
 // P1 修復: 完美整合「精準行首帶圈轉換」與「時間括號」
+// 以 RegExp 建構式 + 字元碼組出正則（不在原始碼中寫反斜線逸出序列，避免檔案被工具處理時 \n、\u200B 被展開成實際字元而壞掉）
+const BS = String.fromCharCode(92);
+const LIST_NUM_RE = new RegExp('(^|[' + BS + 's' + String.fromCharCode(0x200B) + '-' + String.fromCharCode(0x200D) + String.fromCharCode(0xFEFF) + '])(' + BS + 'd{1,2})[.、,，](?!' + BS + 'd(?!' + BS + 'd?:' + BS + 'd{2}))[ ' + String.fromCharCode(9) + ']*', 'gm');
+const CIRCLED_BREAK_RE = new RegExp(BS + 's+([①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])', 'g');
 const formatNoteText = (text, isMobile = false) => {
     if (!text) return "";
     const circled = ["①","②","③","④","⑤","⑥","⑦","⑧","⑨","⑩","⑪","⑫","⑬","⑭","⑮","⑯","⑰","⑱","⑲","⑳"];
@@ -235,7 +239,7 @@ const formatNoteText = (text, isMobile = false) => {
     // 1) 清單編號 1. 2. 3.（也容許 1、 1， 1,）→ ① ② ③
     //    條件：位於行首或空白之後；後面不可緊接數字（避免 2.5萬、11.10、14.30、1,200 被改寫）
     //    例外：後面緊接時間（如 1.14:00）仍視為編號。編號僅處理 1~20。
-    let formatted = text.replace(/(^|[\s\u200B-\u200D\uFEFF])(\d{1,2})[.、,，](?!\d(?!\d?:\d{2}))[ \t]*/gm, (m, p1, p2) => {
+    let formatted = text.replace(LIST_NUM_RE, (m, p1, p2) => {
         const n = parseInt(p2, 10);
         return (n >= 1 && n <= circled.length) ? `${p1}${circled[n - 1]} ` : m;
     });
@@ -245,7 +249,7 @@ const formatNoteText = (text, isMobile = false) => {
 
     // 3) 手機版：每個 ①②③ 前自動換行
     if (isMobile) {
-        formatted = formatted.replace(/\s+([①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])/g, '\n$1');
+        formatted = formatted.replace(CIRCLED_BREAK_RE, (m, c) => String.fromCharCode(10) + c);
     }
     return formatted;
 };
